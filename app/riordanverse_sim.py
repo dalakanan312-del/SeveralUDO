@@ -23,6 +23,7 @@ class Person:
     alive: bool = True
     parent_demigod: bool = False
     generation: int = 0
+    has_reproduced: bool = False
 
 
 def _mortality_probability(age: int, era: str) -> float:
@@ -106,10 +107,14 @@ def run_iteration(*, start_year: int, years: int, families: int, migration_rate:
                 if rng.randint(1, 20) >= 11:
                     stats["divine_interventions"] += 1
             # Adult reproduction: each adult gets a chance to form a family; 0-12 children.
-            if 18 <= person.age <= 40 and rng.random() < 0.075:
+            fertility_hazard = 0.014 if year < 1700 else 0.009
+            if 18 <= person.age <= 40 and not person.has_reproduced and rng.random() < fertility_hazard:
+                person.has_reproduced = True
                 children = rng.randint(0, 12)
                 for _child in range(children):
                     newborns.append(_new_child(rng, person, person.country, person.generation + 1, stats))
+            if not person.alive:
+                continue
             # Migration is a periodic family movement, not a random country reassignment each year.
             if person.age >= 18 and rng.random() < migration_rate / 100 / 20:
                 destination = rng.choice([c for c in COUNTRIES if c != person.country])
