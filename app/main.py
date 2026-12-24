@@ -29,7 +29,7 @@ from .security import hash_secret, token
 from .session_policy import REMEMBER_DEVICE_SECONDS, StaySignedInMiddleware, set_session_mode
 from . import birth_legitimacy, birth_measurements, labor, hp_bloodlines, death_reminders
 from . import marriage_rules, marriage_rules_ui
-from . import quick_dice, roll_automation, roll_automation_ui, pregnancy_planning
+from . import quick_dice, roll_automation, roll_automation_ui, pregnancy_planning, riordanverse_sim
 from .workflow import related_tasks, page_sections
 
 
@@ -67,6 +67,7 @@ FEATURES = {
     "harry-potter": ("Harry Potter Add-on", "Magical families, Hogwarts, secrecy and Wizarding history"),
     "game-of-thrones": ("Game of Thrones Add-on", "Houses, succession, courts, wars, dragons and BC/AC history"),
     "statistics": ("Statistics", "Population, survival, fertility and records"),
+    "riordanverse-sim": ("Riordanverse Simulation Lab", "Monte Carlo iterations for Riordanverse ancestry, events and migration"),
     "tutorial": ("Tutorial", "A step-by-step guide to setup, daily play and automation"),
     "notes": ("Notes", "A private notebook for this save"),
     "plants": ("Planting Reference", "Historical crops by year, season and location"),
@@ -132,6 +133,16 @@ templates = Jinja2Templates(directory=ROOT / "app" / "templates")
 _SAVE_SCAN_CACHE: dict[str, dict] = {}
 _TODAY_SCHEDULE_CHECKED: dict[str, tuple[int, int]] = {}
 _STATIC_VERSION=static_version()
+
+
+def int_or_default(value, default):
+    try: return int(value)
+    except (TypeError, ValueError): return default
+
+
+def float_or_default(value, default):
+    try: return float(value)
+    except (TypeError, ValueError): return default
 
 
 def historical_year(save: ChronicleSave, global_day: int | None) -> str:
@@ -1581,6 +1592,18 @@ def feature_page(request: Request, page: str):
         ctx = context(request, session, page=page, title=FEATURES[page][0], subtitle=FEATURES[page][1])
         if not ctx["user"]: return RedirectResponse("/", status_code=303)
         save = ctx["save"]
+        if page == "riordanverse-sim":
+            params = request.query_params
+            settings = {
+                "start_year": max(1200, min(2030, int_or_default(params.get("start_year"), 1300))),
+                "years": max(1, min(730, int_or_default(params.get("years"), 100))),
+                "families": max(1, min(500, int_or_default(params.get("families"), 10))),
+                "iterations": max(1, min(10000, int_or_default(params.get("iterations"), 100))),
+                "migration_rate": max(0.0, min(100.0, float_or_default(params.get("migration_rate"), 8.0))),
+                "seed": int_or_default(params.get("seed"), 1300),
+            }
+            result = riordanverse_sim.run_batch(**settings) if params else None
+            return templates.TemplateResponse(request, "riordanverse_sim.html", {**ctx, "settings": settings, "result": result})
         if page=='quick-dice':
             return quick_dice.render(__import__(__name__,fromlist=['app']),request,session,ctx)
         if page=='roll-automation':
