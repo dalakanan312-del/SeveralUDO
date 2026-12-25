@@ -109,7 +109,8 @@ def roll_dependencies(session,save,roll):
     actor_keys=('birth_global_day','death_global_day','death_confirmed','game_was_dead',
                 'current_household_id','species_occult','occult_types',
                 'marriage_eligibility','marriage_available_from_year','marriage_event_until_year',
-                'marriage_practical_extension','marriage_practical_reason','marriage_custom','country','faith','religion','social_class')
+                'marriage_practical_extension','marriage_practical_reason','marriage_custom','country','faith','religion','social_class',
+                'riordanverse_demigod','riordanverse_god_parent','riordanverse_power_rating')
     actors=[]
     for record_id in sorted(actor_ids):
         row=session.get(Record,record_id)

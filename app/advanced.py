@@ -14,6 +14,7 @@ RULE_PACKS = (
     {"id": "avatar_decades", "name": "Avatar: The Last Airbender Decades — Add-on", "description": "Fifty independent bending, nation, Avatar, Spirit, war, and canon-timeline modules. Standard Decades rules remain in force."},
     {"id": "harry_potter_decades", "name": "Harry Potter Decades — Add-on", "description": "Nineteen magical-family modules, three timeline modes, 53 dated canon events, and five recurring event tables."},
     {"id": "game_of_thrones_decades", "name": "Game of Thrones Decades — Add-on", "description": "Sixty-nine House, succession, court, war, religion, dragon, season, and supernatural modules with BC/AC history."},
+    {"id": "riordanverse_decades", "name": "Riordanverse — Demigod Rules", "description": "Tag demigods in their profiles to skip ordinary birth and life-stage rolls and receive recurring monster hunts. God-parent threat, 1–5 power, and age band set hunt frequency and severity; stronger demigods and older age bands face hunts more often, and the highest results can be lethal."},
 )
 
 
