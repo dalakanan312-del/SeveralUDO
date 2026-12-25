@@ -101,7 +101,9 @@ def life_schedule(session, save, sim):
     rolls = list(session.scalars(select(Record).where(Record.save_id == save.id, Record.kind == 'roll',
         Record.deleted.is_(False), Record.data['sim_id'].as_string() == sim.id)))
     current = insights.life_stage(sim, save.global_day, save)
-    stages = []; seen = set(); exempt = domain.occult_aging_profile(sim)['ordinary_aging_exempt']
+    from . import riordanverse_rules
+    stages = []; seen = set(); exempt = (domain.occult_aging_profile(sim)['ordinary_aging_exempt']
+        or riordanverse_rules.is_demigod(save, sim))
     for rule in sorted(rules, key=lambda r: domain.lifecycle_rule_age(save, r) if domain.lifecycle_rule_age(save, r) is not None else 10**9):
         age = domain.lifecycle_rule_age(save, rule)
         if age is None: continue

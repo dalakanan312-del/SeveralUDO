@@ -1331,7 +1331,7 @@ SIM_SCALAR_REFERENCES = {
 SIM_LIST_REFERENCES = {"sim_ids", "member_ids", "parent_ids", "children_ids", "affected_sim_ids"}
 SIM_DEPENDENT_KINDS = {
     "relationship", "pregnancy", "roll", "event_result", "illness", "death",
-    "game_candidate", "game_history", "detection_candidate", "task",
+    "game_candidate", "game_history", "detection_candidate", "task", "riordanverse_battle",
 }
 
 
@@ -4921,12 +4921,16 @@ def occult_aging_profile(sim: Record) -> dict:
 
 
 def retire_occult_exempt_aging_rolls(session: Session, save: ChronicleSave,
-                                     sims: list[Record] | None = None) -> int:
+                                     sims: list[Record] | None = None, *,
+                                     include_servo: bool = True) -> int:
     """Retire only pending ordinary-aging rolls excluded by a source rule."""
+    from . import riordanverse_rules
     sims = sims if sims is not None else list(session.scalars(select(Record).where(
         Record.save_id == save.id, Record.kind == "sim", Record.deleted.is_(False),
     )))
-    exempt_ids = {sim.id for sim in sims if occult_aging_profile(sim)["ordinary_aging_exempt"]}
+    sim_by_id = {sim.id: sim for sim in sims}
+    exempt_ids = {sim.id for sim in sims if (include_servo and occult_aging_profile(sim)["ordinary_aging_exempt"])
+                  or riordanverse_rules.is_demigod(save, sim)}
     if not exempt_ids:
         return 0
     changed = 0
@@ -4937,14 +4941,18 @@ def retire_occult_exempt_aging_rolls(session: Session, save: ChronicleSave,
         if (data.get("completed") or data.get("sim_id") not in exempt_ids
                 or not str(data.get("source") or "").startswith("aging:")):
             continue
+        sim = sim_by_id.get(str(data.get("sim_id") or ""))
+        demigod = bool(sim and riordanverse_rules.is_demigod(save, sim))
         base = roll.version
         roll.deleted = True
         roll.data = {
             **data,
-            "retired_reason": "Servo source rules replace ordinary aging with mechanical-failure rolls",
+            "retired_reason": ("Riordanverse demigods use monster hunts instead of ordinary birth and life-stage rolls"
+                               if demigod else "Servo source rules replace ordinary aging with mechanical-failure rolls"),
             "retired_global_day": save.global_day,
             "aging_chart": ORIGINAL_AGING_CHART,
-            "occult_aging_mode": "servo-mechanical-failure-replaces-ordinary-aging",
+            "occult_aging_mode": ("riordanverse-monster-hunts-replace-demigod-birth-and-aging-rolls"
+                                  if demigod else "servo-mechanical-failure-replaces-ordinary-aging"),
         }
         roll.version += 1
         journal(session, roll, "delete", base)
@@ -5146,12 +5154,14 @@ def retire_invalid_lifecycle_rolls(session: Session, save: ChronicleSave,
 def _schedule_sim_lifecycle_rolls(session: Session, save: ChronicleSave, sim: Record,
                                   rules: list[Record]) -> int:
     """Create only one Sim's aging obligations, without unrelated automation."""
+    from . import riordanverse_rules
     birth = sim.data.get("birth_global_day", sim.global_day)
     death = sim.data.get("death_global_day")
     aging_profile = occult_aging_profile(sim)
     if (bool((sim.data or {}).get("game_was_dead"))
             or (death is not None and int(death) <= save.global_day)
             or aging_profile["ordinary_aging_exempt"]
+            or riordanverse_rules.is_demigod(save, sim)
             or birth is None):
         return 0
     created = 0
@@ -5685,7 +5695,14 @@ def _apply_hp_roll_result(session: Session, save: ChronicleSave, roll: Record, a
 
 
 def schedule_rolls(session: Session, save: ChronicleSave) -> int:
+    from . import riordanverse_rules
+    sims = list(session.scalars(select(Record).where(Record.save_id == save.id, Record.kind == "sim", Record.deleted.is_(False))))
     if not automation_enabled(save):
+        # Pack changes still retire obligations that no longer apply, while the
+        # global pause continues to prevent any new scheduled rolls.
+        retired = retire_occult_exempt_aging_rolls(session, save, sims, include_servo=False)
+        retired += riordanverse_rules.schedule_hunts(session, save, sims, create=False)
+        save.revision += retired
         return 0
     from .birth_multiples import reconcile as reconcile_birth_multiples
     save.revision += reconcile_birth_multiples(session, save)
@@ -5693,7 +5710,6 @@ def schedule_rolls(session: Session, save: ChronicleSave) -> int:
     rules = [item for item in session.scalars(select(Record).where(
         Record.save_id == save.id, Record.kind == "roll_rule", Record.deleted.is_(False)
     )) if core_rulesets.applies_to_selected_core(save, item)]
-    sims = list(session.scalars(select(Record).where(Record.save_id == save.id, Record.kind == "sim", Record.deleted.is_(False))))
     save.revision += retire_prechallenge_rolls(session, save)
     save.revision += retire_dead_sim_rolls(session, save, sims)
     save.revision += retire_occult_exempt_aging_rolls(session, save, sims)
@@ -5705,6 +5721,7 @@ def schedule_rolls(session: Session, save: ChronicleSave) -> int:
         created += _schedule_sim_lifecycle_rolls(session, save, sim, rules)
     created += _schedule_hogwarts_sorting_rolls(session, save, sims)
     created += _schedule_harry_potter_rolls(session, save, sims)
+    riordanverse_created = riordanverse_rules.schedule_hunts(session, save, sims)
     if (save.settings or {}).get("maternal_rolls_enabled", True):
         pregnancies = list(session.scalars(select(Record).where(
             Record.save_id == save.id, Record.kind == "pregnancy", Record.deleted.is_(False),
@@ -5738,7 +5755,7 @@ def schedule_rolls(session: Session, save: ChronicleSave) -> int:
     from . import roll_automation
     roll_automation.schedule(session,save)
     portrait_prompt_created = decade_portraits.schedule_prompt(session, save)
-    save.revision += created + marriage_retired + remarriage_retired + portrait_prompt_created
+    save.revision += created + marriage_retired + remarriage_retired + portrait_prompt_created + riordanverse_created
     return created
 
 
@@ -6123,7 +6140,8 @@ def complete_roll(session: Session, save: ChronicleSave, roll: Record, actual: i
             death_day = min(failed_roll_death_day, existing_death_day) if existing_death_day is not None else failed_roll_death_day
             roll_type = str(roll.data.get("roll_type") or "").casefold()
             group = "birth" if "maternal" in roll_type or "being born" in roll_type else "elder" if "elder" in roll_type else "infant" if any(x in roll_type for x in ("newborn", "infant")) else "child" if any(x in roll_type for x in ("toddler", "child", "preteen", "teen")) else "adult"
-            event_cause = _event_death_cause(session, roll)
+            event_cause = ("Killed by a monster during a hunt" if roll.data.get("riordanverse_monster_hunt")
+                           else _event_death_cause(session, roll))
             pool = session.scalar(select(Record).where(Record.save_id == save.id, Record.kind == "death_causes", Record.label == group.title()))
             causes = (pool.data.get("causes") if pool else DEFAULT_DEATH_CAUSES[group])
             if isinstance(causes, str):
@@ -6185,7 +6203,14 @@ def complete_roll(session: Session, save: ChronicleSave, roll: Record, actual: i
     automatic_save_a_sims = save_a_sims.sync_automatic_awards(session, save)
     rule_save_a_sims = save_a_sims.award_matching_roll_rules(session, save, roll)
     save_a_sim_awards = len(automatic_save_a_sims["created"]) + len(rule_save_a_sims)
-    save.revision += 1 + int(death_changed) + int(allowance_changed) + int(hogwarts_house_changed) + int(family_plan_changed) + int(service_changed) + occult_changed + occult_scheduled + hp_changed + hp_scheduled + automatic_followups + maternal_changed
+    riordanverse_scheduled = 0
+    if automate and bool(roll.data.get("riordanverse_monster_hunt")):
+        from . import riordanverse_rules
+        demigods = list(session.scalars(select(Record).where(
+            Record.save_id == save.id, Record.kind == "sim", Record.deleted.is_(False),
+        )))
+        riordanverse_scheduled = riordanverse_rules.schedule_hunts(session, save, demigods)
+    save.revision += 1 + int(death_changed) + int(allowance_changed) + int(hogwarts_house_changed) + int(family_plan_changed) + int(service_changed) + occult_changed + occult_scheduled + hp_changed + hp_scheduled + automatic_followups + maternal_changed + riordanverse_scheduled
     return {
         "outcome": roll.data["outcome"], "death": sync.serialize(death) if death else None,
         "death_created": death_created, "death_changed": death_changed, "pregnancy_count":pregnancy_count,

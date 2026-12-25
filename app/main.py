@@ -29,7 +29,7 @@ from .security import hash_secret, token
 from .session_policy import REMEMBER_DEVICE_SECONDS, StaySignedInMiddleware, set_session_mode
 from . import birth_legitimacy, birth_measurements, labor, hp_bloodlines, death_reminders
 from . import marriage_rules, marriage_rules_ui
-from . import quick_dice, roll_automation, roll_automation_ui, pregnancy_planning
+from . import quick_dice, roll_automation, roll_automation_ui, pregnancy_planning, riordanverse_sim
 from .workflow import related_tasks, page_sections
 
 
@@ -67,6 +67,7 @@ FEATURES = {
     "harry-potter": ("Harry Potter Add-on", "Magical families, Hogwarts, secrecy and Wizarding history"),
     "game-of-thrones": ("Game of Thrones Add-on", "Houses, succession, courts, wars, dragons and BC/AC history"),
     "statistics": ("Statistics", "Population, survival, fertility and records"),
+    "riordanverse-sim": ("Riordanverse Simulation Lab", "Monte Carlo iterations for Riordanverse ancestry, events and migration"),
     "tutorial": ("Tutorial", "A step-by-step guide to setup, daily play and automation"),
     "notes": ("Notes", "A private notebook for this save"),
     "plants": ("Planting Reference", "Historical crops by year, season and location"),
@@ -122,7 +123,7 @@ def static_version() -> str:
     return digest.hexdigest()[:12]
 
 
-app = FastAPI(title="Decades Tracker", version="4.6.50")
+app = FastAPI(title="Decades Tracker", version="4.6.51")
 app.add_middleware(SessionMiddleware, secret_key=settings.session_secret, max_age=REMEMBER_DEVICE_SECONDS, same_site="lax", https_only=not settings.local_mode)
 from .request_safety import RequestSafetyMiddleware
 app.add_middleware(RequestSafetyMiddleware, settings=settings)
@@ -132,6 +133,16 @@ templates = Jinja2Templates(directory=ROOT / "app" / "templates")
 _SAVE_SCAN_CACHE: dict[str, dict] = {}
 _TODAY_SCHEDULE_CHECKED: dict[str, tuple[int, int]] = {}
 _STATIC_VERSION=static_version()
+
+
+def int_or_default(value, default):
+    try: return int(value)
+    except (TypeError, ValueError): return default
+
+
+def float_or_default(value, default):
+    try: return float(value)
+    except (TypeError, ValueError): return default
 
 
 def historical_year(save: ChronicleSave, global_day: int | None) -> str:
@@ -1581,6 +1592,18 @@ def feature_page(request: Request, page: str):
         ctx = context(request, session, page=page, title=FEATURES[page][0], subtitle=FEATURES[page][1])
         if not ctx["user"]: return RedirectResponse("/", status_code=303)
         save = ctx["save"]
+        if page == "riordanverse-sim":
+            params = request.query_params
+            settings = {
+                "start_year": max(1200, min(2030, int_or_default(params.get("start_year"), 1300))),
+                "years": max(1, min(730, int_or_default(params.get("years"), 100))),
+                "families": max(1, min(500, int_or_default(params.get("families"), 10))),
+                "iterations": max(1, min(10000, int_or_default(params.get("iterations"), 100))),
+                "migration_rate": max(0.0, min(100.0, float_or_default(params.get("migration_rate"), 8.0))),
+                "seed": int_or_default(params.get("seed"), 1300),
+            }
+            result = riordanverse_sim.run_batch(**settings) if params else None
+            return templates.TemplateResponse(request, "riordanverse_sim.html", {**ctx, "settings": settings, "result": result})
         if page=='quick-dice':
             return quick_dice.render(__import__(__name__,fromlist=['app']),request,session,ctx)
         if page=='roll-automation':
@@ -1681,6 +1704,8 @@ def feature_page(request: Request, page: str):
             if page=="sims":
                 records, directory = sim_directory.page(session, save, request.query_params, list_size)
                 ctx.update(directory)
+                from . import riordanverse_rules
+                ctx["riordanverse_god_parents"] = riordanverse_rules.GOD_PARENTS
             else:
                 conditions=[Record.save_id==save.id,Record.kind==kind,Record.deleted.is_(False)]
                 if list_q: conditions.append(Record.label.ilike(f"%{list_q}%"))
@@ -2770,10 +2795,15 @@ def sim_profile(request: Request, sim_id: str):
         pregnancy_plan=domain.pregnancy_allowance_status(session,save,sim)
         catchup_roll_count=len(domain.prior_lifecycle_rolls(session,save,sim)) if sim_status(sim,save)!="Deceased" else 0
         sim_portraits=list(session.scalars(select(Portrait).where(Portrait.record_id==sim.id).order_by(Portrait.created_at)))
+        from . import riordanverse_rules
+        riordanverse_battles=list(session.scalars(select(Record).where(
+            Record.save_id==save.id,Record.kind=="riordanverse_battle",Record.deleted.is_(False),
+            Record.data["sim_id"].as_string()==sim.id,
+        ).order_by(Record.global_day.desc(),Record.created_at.desc())))
         studio_profile_rows=portrait_studio.gallery(session, save.id, sim.id, limit=6)
         delete_impact=domain.sim_delete_impact(session,sim) if request.query_params.get("delete")=="1" else None
         name_history={"surname_at_birth":domain.surname_at_birth(sim),"married_surname":domain.married_surname(sim)}
-        ctx = context(request, session, sim=sim, name_history=name_history, hogwarts_profile_theme=hogwarts_profile_theme(save,sim), all_sims=all_sims, all_households=households, relationships=relationships, relationship_rows=relationship_rows, partner_relationship_rows=partner_relationship_rows, other_relationship_rows=other_relationship_rows, parents=parents,children=children,siblings=siblings,current_household=current_household,related_rolls=related_rolls,life_history=life_history,illnesses=illnesses,pregnancies=pregnancies,university_profile=university_profile,profile_summary=profile_summary,pregnancy_plan=pregnancy_plan,catchup_roll_count=catchup_roll_count,sim_portraits=sim_portraits,photo_record_ids=set(session.scalars(select(Portrait.record_id).where(Portrait.save_id==save.id))),portrait_notice=request.session.pop("portrait_notice",None),sim_notice=request.session.pop("sim_notice",None), delete_impact=delete_impact, title=sim.label, page="sims")
+        ctx = context(request, session, sim=sim, name_history=name_history, hogwarts_profile_theme=hogwarts_profile_theme(save,sim), all_sims=all_sims, all_households=households, relationships=relationships, relationship_rows=relationship_rows, partner_relationship_rows=partner_relationship_rows, other_relationship_rows=other_relationship_rows, parents=parents,children=children,siblings=siblings,current_household=current_household,related_rolls=related_rolls,life_history=life_history,illnesses=illnesses,pregnancies=pregnancies,university_profile=university_profile,profile_summary=profile_summary,pregnancy_plan=pregnancy_plan,catchup_roll_count=catchup_roll_count,sim_portraits=sim_portraits,riordanverse_battles=riordanverse_battles,riordanverse_enabled=riordanverse_rules.enabled(save),riordanverse_god_parents=riordanverse_rules.GOD_PARENTS,photo_record_ids=set(session.scalars(select(Portrait.record_id).where(Portrait.save_id==save.id))),portrait_notice=request.session.pop("portrait_notice",None),sim_notice=request.session.pop("sim_notice",None), delete_impact=delete_impact, title=sim.label, page="sims")
         from .play_clarity import life_schedule
         ctx['life_schedule']=life_schedule(session,save,sim)
         ctx['studio_profile_rows']=studio_profile_rows
@@ -2781,8 +2811,40 @@ def sim_profile(request: Request, sim_id: str):
         return templates.TemplateResponse(request, "sim_profile.html", ctx)
 
 
+@app.post("/sims/{sim_id}/riordanverse-battles/randomize")
+async def randomize_riordanverse_battle(request: Request, sim_id: str):
+    from . import riordanverse_rules
+    form=await request.form()
+    with db() as session:
+        sim=session.get(Record,sim_id)
+        if not sim or sim.kind!="sim" or sim.deleted:raise HTTPException(404)
+        save=owned_save(request,session,sim.save_id)
+        if infinite_decades.frozen(save) or (sim.data or {}).get("infinite_frozen"):
+            raise HTTPException(409,"Preserved family history cannot be changed.")
+        if not riordanverse_rules.enabled(save) or not riordanverse_rules.is_demigod(save,sim):
+            raise HTTPException(400,"Enable Riordanverse rules and mark this Sim as a demigod first.")
+        day=int_or_none(form.get("battle_global_day")) or int(save.global_day)
+        if day<1 or day>int(save.global_day):
+            raise HTTPException(400,f"Choose a battle day from GD 1 through today, GD {save.global_day}.")
+        birth_day=int_or_none((sim.data or {}).get("birth_global_day",sim.global_day))
+        death_day=int_or_none((sim.data or {}).get("death_global_day"))
+        if birth_day is not None and day<birth_day:
+            raise HTTPException(400,"Choose a battle day on or after this Sim’s birth day.")
+        if death_day is not None and day>=death_day:
+            raise HTTPException(400,"Choose a battle day before this Sim’s recorded death day.")
+        notes=str(form.get("battle_notes") or "").strip()
+        if len(notes)>4000:raise HTTPException(400,"Battle notes must be 4,000 characters or fewer.")
+        data=riordanverse_rules.random_battle(sim,day,notes)
+        record=Record(save_id=save.id,kind="riordanverse_battle",
+                      label=f"{sim.label} — {data['monster_names']}",global_day=day,data=data)
+        session.add(record);session.flush();domain.journal(session,record,"upsert",0);save.revision+=1
+        request.session["sim_notice"]="Randomized monster battle added to this Sim’s history."
+    return RedirectResponse(f"/sims/{sim_id}#riordanverse-battles",303)
+
+
 @app.post("/sims")
 async def add_sim(request: Request):
+    from . import riordanverse_rules
     form=await request.form()
     with db() as session:
         ctx = context(request, session); save = ctx["save"]
@@ -2800,6 +2862,9 @@ async def add_sim(request: Request):
         birth,birth_fields=resolve_birth_input(save,form.get("birth_global_day"),form.get("birth_year"),form.get("birth_game_hour"),form.get("birth_game_minute"));death=int_or_none(form.get("death_global_day"))
         birth_surname=str(form.get("surname_at_birth") or form.get("maiden_name") or last_name).strip();married_surname=str(form.get("married_surname") or form.get("married_name") or "").strip()
         sim_data={"sim_number":sim_number,"title":title,"first_name":first_name,"last_name":last_name,"suffix":suffix,"surname_at_birth":birth_surname,"maiden_name":birth_surname,"married_surname":married_surname,"married_name":married_surname,"sex":str(form.get("sex") or ""),"generation":int_or_none(form.get("generation")),"birth_global_day":birth,"death_global_day":death,"game_age_stage":str(form.get("age_stage") or ""),"birth_status":str(form.get("birth_status") or ""),"multiple_birth_status":str(form.get("multiple_birth_status") or ""),"birth_circumstances":str(form.get("birth_circumstances") or ""),"mother_id":mother_id or None,"father_id":father_id or None,"current_household_id":household_id or None,"historical_household":str(form.get("historical_household") or ""),"species_occult":str(form.get("species") or "Human"),"legitimacy":str(form.get("legitimacy") or ""),"fertility_status":str(form.get("fertility_status") or ""),"succession_override":str(form.get("succession_override") or ""),"succession_notes":str(form.get("succession_notes") or ""),"played_through_global_day":int_or_none(form.get("played_through_global_day")),"include_in_family_tree":"include_in_family_tree" not in form or str(form.get("include_in_family_tree") or "").casefold() in {"1","true","on","yes"},"birthplace":str(form.get("birthplace") or ""),"cause_of_death":str(form.get("cause_of_death") or ""),"death_place":str(form.get("death_place") or ""),"notes":str(form.get("notes") or "")}
+        try:riordan_fields=riordanverse_rules.profile_fields(form)
+        except ValueError as error:raise HTTPException(400,str(error)) from None
+        sim_data.update(riordan_fields)
         if sim_data["generation"] is not None: sim_data["generation_source"]="manual"
         sim_data.update(birth_fields);sim_data.update(death_calendar_fields(save,death,form.get("death_game_hour"),form.get("death_game_minute")))
         sim_data=birth_legitimacy.apply_default(session,save,sim_data)
@@ -2839,6 +2904,7 @@ async def edit_birth_measurements(request: Request, sim_id: str):
 
 @app.post("/sims/{sim_id}")
 async def edit_sim(request: Request, sim_id: str):
+    from . import riordanverse_rules
     form=await request.form()
     with db() as session:
         record = session.get(Record, sim_id)
@@ -2855,7 +2921,10 @@ async def edit_sim(request: Request, sim_id: str):
                 linked=session.get(Record,record_id)
                 if not linked or linked.save_id!=save.id or linked.kind!=kind or linked.deleted: raise HTTPException(400,"A selected family or household record is invalid.")
         birth,birth_fields=resolve_birth_input(save,form.get("birth_global_day"),form.get("birth_year"),form.get("birth_game_hour"),form.get("birth_game_minute"))
+        try:riordan_fields=riordanverse_rules.profile_fields(form)
+        except ValueError as error:raise HTTPException(400,str(error)) from None
         data = dict(record.data or {});previous_generation=data.get("generation");previous_generation_source=str(data.get("generation_source") or "").casefold();submitted_generation=int_or_none(form.get("generation"));birth_surname=str(form.get("surname_at_birth") or form.get("maiden_name") or data.get("surname_at_birth") or data.get("maiden_name") or last_name).strip();married_surname=str(form.get("married_surname") or form.get("married_name") or "").strip();data.update({"title":title,"first_name":first_name,"last_name":last_name,"suffix":suffix,"surname_at_birth":birth_surname,"maiden_name":birth_surname,"married_surname":married_surname,"married_name":married_surname,"sex":str(form.get("sex") or ""),"generation":submitted_generation,"birth_global_day":birth,"death_global_day":int_or_none(form.get("death_global_day")),"birth_status":str(form.get("birth_status") or ""),"multiple_birth_status":str(form.get("multiple_birth_status") or ""),"birth_circumstances":str(form.get("birth_circumstances") or ""),"mother_id":mother_id or None,"father_id":father_id or None,"current_household_id":household_id or None,"historical_household":str(form.get("historical_household") or ""),"species_occult":str(form.get("species") or "Human"),"occult_alignment":str(form.get("occult_alignment") or ""),"dormant_occult_types":detected_form_list(str(form.get("dormant_occult_types") or "")),"occult_water_access":str(form.get("occult_water_access") or "Unknown"),"werewolf_confined":str(form.get("werewolf_confined") or "").casefold() in {"1","true","on","yes"},"vampire_hunt_exposure":str(form.get("vampire_hunt_exposure") or "Secret identity"),"vampire_suspicion_raised":str(form.get("vampire_suspicion_raised") or "").casefold() in {"1","true","on","yes"},"occult_notes":str(form.get("occult_notes") or ""),"legitimacy":str(form.get("legitimacy") or ""),"fertility_status":str(form.get("fertility_status") or ""),"succession_override":str(form.get("succession_override") or ""),"succession_notes":str(form.get("succession_notes") or ""),"played_through_global_day":int_or_none(form.get("played_through_global_day")),"include_in_family_tree":str(form.get("include_in_family_tree") or "").casefold() in {"1","true","on","yes"},"cause_of_death":str(form.get("cause_of_death") or ""),"birthplace":str(form.get("birthplace") or ""),"death_place":str(form.get("death_place") or ""),"game_career":str(form.get("game_career") or "").strip(),"game_education":str(form.get("game_education") or "").strip(),"game_traits":detected_form_list(str(form.get("game_traits") or "")),"game_skills":detected_form_list(str(form.get("game_skills") or "")),"game_milestones":detected_form_list(str(form.get("game_milestones") or "")),"notes":str(form.get("notes") or "")})
+        data.update(riordan_fields)
         if form.get("trait_sections") == "1":
             reviewed_traits = trait_visibility.reviewed(form, record.data.get("game_trait_details"), prefix="game_", values=record.data.get("game_traits"))
             data.update(game_traits=reviewed_traits["traits"], game_trait_details=reviewed_traits["trait_details"])

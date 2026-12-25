@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  <div class="panel-heading"><div><p class="eyebrow">SANDBOX · MONTE CARLO</p><h2>Riordanverse Simulation Lab</h2><p>Run isolated alternate timelines against the current test rules. No saved Sims or dynasty records are changed.</p></div></div>
+  <form method="get" action="/p/riordanverse-sim" class="form-grid">
+    <label>Starting year<input type="number" name="start_year" value="{{ settings.start_year }}" min="1200" max="2030"></label>
+    <label>Simulation years<input type="number" name="years" value="{{ settings.years }}" min="1" max="730"></label>
+    <label>Starting families<input type="number" name="families" value="{{ settings.families }}" min="1" max="500"></label>
+    <label>Iterations<input type="number" name="iterations" value="{{ settings.iterations }}" min="1" max="10000"></label>
+    <label>Migration rate (%)<input type="number" name="migration_rate" value="{{ settings.migration_rate }}" min="0" max="100" step="0.5"></label>
+    <label>Random seed<input type="number" name="seed" value="{{ settings.seed }}"></label>
+    <div class="form-actions"><button class="button primary" type="submit">Run simulation</button></div>
+  </form>
+</section>
+{% if result %}
+<section class="panel">
+  <div class="panel-heading"><div><p class="eyebrow">AVERAGE ACROSS {{ result.settings.iterations }} ITERATIONS</p><h2>Simulation results · {{ result.settings.start_year }}–{{ result.sample.year_end }}</h2></div></div>
+  <div class="stats-grid">
+    {% for label,key in [('Average population','population'),('Survivors','survivors'),('Demigods','demigods'),('Other supernatural','supernatural'),('Mortals','mortal'),('Migrations','migrations'),('Quests','quests'),('Quest deaths','quest_deaths'),('Monster encounters','monster_encounters')] %}
+    <article class="stat-card"><span>{{ label }}</span><strong>{{ result.averages[key] }}</strong></article>
+    {% endfor %}
+  </div>
+  <h3>Survival distribution across iterations</h3>
+  <div class="stats-grid">
+    {% for label,key in [('Minimum','min_survivors'),('10th percentile','p10_survivors'),('Median','median_survivors'),('90th percentile','p90_survivors'),('Maximum','max_survivors'),('Extinction rate (%)','extinction_percent')] %}
+    <article class="stat-card"><span>{{ label }}</span><strong>{{ result.distribution[key] }}</strong></article>
+    {% endfor %}
+  </div>
+  <h3>Average surviving population by country</h3>
+  <div class="table-wrap"><table><thead><tr><th>Country</th><th>Average people</th></tr></thead><tbody>{% for country,count in result.country_population|dictsort %}<tr><td>{{ country }}</td><td>{{ count }}</td></tr>{% endfor %}</tbody></table></div>
+  <h3>Event totals across all iterations</h3>
+  <div class="table-wrap"><table><thead><tr><th>Event / statistic</th><th>Total</th></tr></thead><tbody>{% for key,value in result.event_totals|dictsort %}<tr><td>{{ key.replace('_',' ')|title }}</td><td>{{ value }}</td></tr>{% endfor %}</tbody></table></div>
+  <details><summary>First iteration detail</summary><pre>{{ result.sample|tojson(indent=2) }}</pre></details>
+  <h3>Model assumptions and limitations</h3><ul>{% for note in result.notes %}<li>{{ note }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% endblock %}
