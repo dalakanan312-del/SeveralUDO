@@ -20,6 +20,12 @@
     <article class="stat-card"><span>{{ label }}</span><strong>{{ result.averages[key] }}</strong></article>
     {% endfor %}
   </div>
+  <h3>Survival distribution across iterations</h3>
+  <div class="stats-grid">
+    {% for label,key in [('Minimum','min_survivors'),('10th percentile','p10_survivors'),('Median','median_survivors'),('90th percentile','p90_survivors'),('Maximum','max_survivors'),('Extinction rate (%)','extinction_percent')] %}
+    <article class="stat-card"><span>{{ label }}</span><strong>{{ result.distribution[key] }}</strong></article>
+    {% endfor %}
+  </div>
   <h3>Average surviving population by country</h3>
   <div class="table-wrap"><table><thead><tr><th>Country</th><th>Average people</th></tr></thead><tbody>{% for country,count in result.country_population|dictsort %}<tr><td>{{ country }}</td><td>{{ count }}</td></tr>{% endfor %}</tbody></table></div>
   <h3>Event totals across all iterations</h3>
