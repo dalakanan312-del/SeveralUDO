@@ -24,6 +24,7 @@ class Person:
     parent_demigod: bool = False
     generation: int = 0
     has_reproduced: bool = False
+    quest_completed: bool = False
 
 
 def _mortality_probability(age: int, era: str) -> float:
@@ -95,13 +96,24 @@ def run_iteration(*, start_year: int, years: int, families: int, migration_rate:
                 difficulty = rng.randint(1, 6)
                 outcome = rng.randint(1, 20)
                 death_chance = max(0.01, min(0.20, 0.05 + (difficulty - 3) * 0.02))
-                if outcome == 1 or rng.random() < death_chance:
+                # One D20 resolution, rather than stacking an independent death roll.
+                fatal_faces = max(1, round(death_chance * 20))
+                if outcome <= fatal_faces:
                     person.alive = False
                     quest_deaths += 1
                     stats["quest_deaths"] += 1
                 else:
+                    person.quest_completed = outcome >= 8
                     event_counts["quest_success" if outcome >= 8 else "quest_complication"] += 1
-            # Divine intervention: annual D20 for demigods; 50% on eligible trigger.
+                    # Canon-inspired companion roll: 0/1/2/3 companions weighted 3/1/1/1.
+                    companion_roll = rng.randint(1, 6)
+                    companions = 0 if companion_roll <= 3 else companion_roll - 3
+                    stats["quest_companions"] += companions
+                    event_counts["quest_companions_" + str(companions)] += 1
+                    if outcome >= 18:
+                        stats["prophecy_triggers"] += 1
+                        event_counts["prophecy_after_major_quest"] += 1
+            # Divine intervention: D20 on eligible annual supernatural trigger.
             if person.demigod and rng.random() < canon_event_rate:
                 stats["divine_trigger_checks"] += 1
                 if rng.randint(1, 20) >= 11:
@@ -164,7 +176,10 @@ def run_batch(*, start_year: int = 1300, years: int = 100, families: int = 10,
     for result in results:
         totals.update(result["stats"])
         countries.update(result["countries"])
-    denominator = max(1, sum(totals.values()))
+    survivor_counts = sorted(r["survivors"] for r in results)
+    def percentile(p):
+        return survivor_counts[round((iterations - 1) * p)]
+    extinction_count = sum(r["survivors"] == 0 for r in results)
     return {
         "settings": {"start_year": start_year, "years": years, "families": families,
                      "iterations": iterations, "migration_rate": migration_rate, "seed": seed},
@@ -173,6 +188,10 @@ def run_batch(*, start_year: int = 1300, years: int = 100, families: int = 10,
                      "mortal": mean("mortal"), "migrations": mean("migrations"),
                      "quests": mean("quests"), "quest_deaths": mean("quest_deaths"),
                      "monster_encounters": mean("monster_encounters")},
+        "distribution": {"min_survivors": survivor_counts[0], "p10_survivors": percentile(.10),
+                         "median_survivors": percentile(.50), "p90_survivors": percentile(.90),
+                         "max_survivors": survivor_counts[-1], "extinction_count": extinction_count,
+                         "extinction_percent": round(100 * extinction_count / iterations, 2)},
         "country_population": {k: round(v / iterations, 2) for k, v in countries.items()},
         "event_totals": dict(totals),
         "sample": results[0],
@@ -182,5 +201,7 @@ def run_batch(*, start_year: int = 1300, years: int = 100, families: int = 10,
             "The 3% demigod / 17% other-supernatural / 80% mortal ancestry split is the current V2.0 test baseline.",
             "Child count is uniformly sampled from 0–12 for each reproduction event.",
             "Migration uses a per-person annual hazard derived from the configured migration rate; destinations are currently an equal-weight country pool.",
+            "Quest companions and prophecy triggers are tracked; companion injuries and prophecy consequences are not yet modeled.",
+            "The canon-world-event counter is not yet a dated, book-specific event catalog.",
         ],
     }
