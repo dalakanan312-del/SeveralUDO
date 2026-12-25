@@ -129,6 +129,39 @@ class RiordanverseRuleTests(unittest.TestCase):
         restored = [row for row in self.rolls() if str(row.data.get("source") or "").startswith("aging:")]
         self.assertTrue(any(row.data["sim_id"] == demigod.id for row in restored))
 
+    def test_immortal_toggle_skips_birth_and_life_stage_rolls_without_riordanverse_rules(self):
+        self.save.settings = {**self.save.settings, "selected_rule_packs": []}
+        immortal = self.sim("Athena", birth_global_day=100,
+                            riordanverse_demigod=False, immortal=True)
+        mortal = self.sim("Mortal", birth_global_day=100,
+                          riordanverse_demigod=False, immortal=False)
+        birth = self.rule("Being Born", 0)
+        self.rule("Infant", 4)
+        stale = Record(
+            save_id=self.save.id,
+            kind="roll",
+            label="Athena — Being Born",
+            global_day=100,
+            data={"sim_id": immortal.id, "roll_type": "Being Born",
+                  "source": f"aging:{immortal.id}:{birth.id}", "completed": False},
+        )
+        self.session.add(stale)
+        self.session.flush()
+
+        domain.schedule_rolls(self.session, self.save)
+        self.session.flush()
+
+        self.assertTrue(stale.deleted)
+        self.assertEqual(
+            stale.data["retired_reason"],
+            "Immortal beings do not receive ordinary birth or life-stage rolls",
+        )
+        active_aging = [row for row in self.rolls()
+                        if str(row.data.get("source") or "").startswith("aging:")]
+        self.assertEqual({row.data["sim_id"] for row in active_aging}, {mortal.id})
+        self.assertTrue(riordanverse_rules.profile_fields({"immortal": "true"})["immortal"])
+        self.assertFalse(riordanverse_rules.profile_fields({})["immortal"])
+
     def test_hunt_is_scheduled_at_configured_cadence_and_repeats_after_completion(self):
         demigod = self.sim("Percy", riordanverse_god_parent="Poseidon", riordanverse_power_rating=5)
         self.assertEqual(riordanverse_rules.schedule_hunts(self.session, self.save, [demigod]), 1)

@@ -123,7 +123,7 @@ def static_version() -> str:
     return digest.hexdigest()[:12]
 
 
-app = FastAPI(title="Decades Tracker", version="4.6.51")
+app = FastAPI(title="Decades Tracker", version="4.6.52")
 app.add_middleware(SessionMiddleware, secret_key=settings.session_secret, max_age=REMEMBER_DEVICE_SECONDS, same_site="lax", https_only=not settings.local_mode)
 from .request_safety import RequestSafetyMiddleware
 app.add_middleware(RequestSafetyMiddleware, settings=settings)
@@ -3739,6 +3739,7 @@ async def accept_automation(request: Request, candidate_id: str):
             suggested=birth_circumstance_suggestion(session,save,pregnancy,mother,birth,resolved_birthplace) if action=="new_baby" else {"summary":"","tags":[],"birth_status":"","multiple_birth_status":""}
             circumstances=str(value("birth_circumstances",suggested["summary"]) or "").strip()
             sim_data={"sim_number":next_sim_number(session,save.id),"first_name":first or name,"last_name":last,"sex":str(value("sex") or ""),"birth_global_day":birth,"birthplace":resolved_birthplace,"birth_country":maternal_location["country"] if action=="new_baby" else str(payload.get("birth_country") or ""),"birth_location_source":("Clock Sync detected lot/world" if (payload.get("birthplace") or payload.get("lot_name") or payload.get("world_name")) else maternal_location["source"]) if action=="new_baby" else "","legitimacy":str(value("legitimacy",payload.get("legitimacy") or "") or "").strip(),"birth_status":suggested["birth_status"] or ("Live birth" if action=="new_baby" else ""),"multiple_birth_status":suggested["multiple_birth_status"],"birth_circumstances":circumstances,"birth_circumstance_tags":suggested["tags"] if circumstances==suggested["summary"] else [],"birth_circumstances_source":"Reviewed Clock Sync suggestion" if action=="new_baby" else "","mother_id":mother.id if mother else None,"father_id":father.id if father else None,"current_household_id":home.id if home else None,"pregnancy_id":pregnancy.id if pregnancy else None,"game_sim_id":str(payload.get("game_sim_id") or ""),"game_household_id":payload.get("household_id"),"game_household_name":payload.get("household_name"),"game_age_stage":str(value("age_stage") or ""),"game_age_days_at_detection":submitted_age if submitted_age is not None else birth_estimate.get("estimated_age_days"),"game_age_progress_percentage":payload.get("age_progress_percentage"),"game_career":str(value("career") or ""),"game_education":str(value("education") or ""),"game_traits":detected_form_list(value("traits")),"game_skills":detected_form_list(value("skills")),"game_milestones":detected_form_list(value("milestones")),"parent_game_sim_ids":[str(v) for v in (payload.get("parent_game_sim_ids") or []) if v],"game_parents":[row for row in (payload.get("parents") or []) if isinstance(row,dict)],"last_game_world":payload.get("world_name"),"last_game_lot":payload.get("lot_name"),"last_household_funds":payload.get("household_funds")}
+            sim_data["immortal"] = checked("immortal", False)
             sim_data.update({
                 "child_game_sim_ids":[str(v) for v in (payload.get("child_game_sim_ids") or []) if v],
                 "sibling_game_sim_ids":[str(v) for v in (payload.get("sibling_game_sim_ids") or []) if v],

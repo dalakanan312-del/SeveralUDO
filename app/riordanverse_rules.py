@@ -134,7 +134,8 @@ def parameters(save: ChronicleSave, sim: Record) -> dict:
 
 
 def profile_fields(form) -> dict:
-    """Normalize and validate the demigod controls shared by Sim forms."""
+    """Normalize and validate immortal and demigod controls shared by Sim forms."""
+    immortal_raw = str(form.get("immortal") or "").strip().casefold()
     raw = str(form.get("riordanverse_demigod") or "").strip().casefold()
     demigod = raw in {"1", "true", "yes", "on"}
     parent = str(form.get("riordanverse_god_parent") or "").strip()
@@ -148,6 +149,7 @@ def profile_fields(form) -> dict:
     if not 1 <= power <= 5:
         raise ValueError("Demigod power rating must be a number from 1 to 5.")
     return {
+        "immortal": immortal_raw in {"1", "true", "yes", "on"},
         "riordanverse_demigod": demigod,
         "riordanverse_god_parent": parent,
         "riordanverse_power_rating": power,

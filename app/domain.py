@@ -4900,11 +4900,21 @@ def occult_aging_profile(sim: Record) -> dict:
 
     The supplied occult rules do not introduce a second life-stage mortality
     table. Every supernatural Sim keeps the original SeveralUDO chart unless a
-    source explicitly says otherwise. At present that exception is Servo: its
-    source replaces disease, famine, drowning, ordinary aging and pregnancy
-    danger with its mechanical-failure sequence.
+    source explicitly says otherwise. Servo replaces ordinary aging with its
+    mechanical-failure sequence; a manually marked immortal skips birth and
+    life-stage rolls regardless of occult type.
     """
     detected = tuple(occult_rules.sim_occult_types(sim.data))
+    immortal = (sim.data or {}).get("immortal") is True or str(
+        (sim.data or {}).get("immortal") or ""
+    ).strip().casefold() in {"1", "true", "yes", "on"}
+    if immortal:
+        return {
+            "chart": ORIGINAL_AGING_CHART,
+            "mode": "immortal-skips-birth-and-life-stage-rolls",
+            "ordinary_aging_exempt": True,
+            "occult_types": detected,
+        }
     if "Servo" in detected:
         return {
             "chart": ORIGINAL_AGING_CHART,
@@ -4929,7 +4939,8 @@ def retire_occult_exempt_aging_rolls(session: Session, save: ChronicleSave,
         Record.save_id == save.id, Record.kind == "sim", Record.deleted.is_(False),
     )))
     sim_by_id = {sim.id: sim for sim in sims}
-    exempt_ids = {sim.id for sim in sims if (include_servo and occult_aging_profile(sim)["ordinary_aging_exempt"])
+    exempt_ids = {sim.id for sim in sims if occult_aging_profile(sim)["mode"] == "immortal-skips-birth-and-life-stage-rolls"
+                  or (include_servo and occult_aging_profile(sim)["ordinary_aging_exempt"])
                   or riordanverse_rules.is_demigod(save, sim)}
     if not exempt_ids:
         return 0
@@ -4942,16 +4953,19 @@ def retire_occult_exempt_aging_rolls(session: Session, save: ChronicleSave,
                 or not str(data.get("source") or "").startswith("aging:")):
             continue
         sim = sim_by_id.get(str(data.get("sim_id") or ""))
+        immortal = bool(sim and occult_aging_profile(sim)["mode"] == "immortal-skips-birth-and-life-stage-rolls")
         demigod = bool(sim and riordanverse_rules.is_demigod(save, sim))
         base = roll.version
         roll.deleted = True
         roll.data = {
             **data,
-            "retired_reason": ("Riordanverse demigods use monster hunts instead of ordinary birth and life-stage rolls"
+            "retired_reason": ("Immortal beings do not receive ordinary birth or life-stage rolls"
+                               if immortal else "Riordanverse demigods use monster hunts instead of ordinary birth and life-stage rolls"
                                if demigod else "Servo source rules replace ordinary aging with mechanical-failure rolls"),
             "retired_global_day": save.global_day,
             "aging_chart": ORIGINAL_AGING_CHART,
-            "occult_aging_mode": ("riordanverse-monster-hunts-replace-demigod-birth-and-aging-rolls"
+            "occult_aging_mode": ("immortal-skips-birth-and-life-stage-rolls"
+                                  if immortal else "riordanverse-monster-hunts-replace-demigod-birth-and-aging-rolls"
                                   if demigod else "servo-mechanical-failure-replaces-ordinary-aging"),
         }
         roll.version += 1

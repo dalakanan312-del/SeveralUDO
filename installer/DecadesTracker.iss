@@ -1,5 +1,5 @@
 #define MyAppName "Decades Tracker"
-#define MyAppVersion "4.6.51"
+#define MyAppVersion "4.6.52"
 #define MyAppPublisher "SeveralUDO"
 #define MyAppExeName "Decades Tracker.exe"
 
@@ -14,7 +14,7 @@ DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\release
-OutputBaseFilename=Decades-Tracker-4.6.51-Setup
+OutputBaseFilename=Decades-Tracker-4.6.52-Setup
 SetupIconFile=..\assets\decades-app-icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/ultra64
@@ -23,11 +23,11 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=4.6.51.0
+VersionInfoVersion=4.6.52.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} installer
 VersionInfoProductName={#MyAppName}
-VersionInfoProductVersion=4.6.51.0
+VersionInfoProductVersion=4.6.52.0
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
